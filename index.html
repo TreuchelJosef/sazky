@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fiktivní tikety</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #22c55e;
+      --danger: #ef4444;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; }
+    .wrap { max-width: 780px; margin: 0 auto; display: grid; gap: 16px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
+    .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+    .balance { font-size: 2rem; font-weight: 700; color: var(--accent); }
+    .muted { color: var(--muted); font-size: 0.9rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-top: 12px; }
+    label { display: flex; flex-direction: column; gap: 6px; font-size: 0.9rem; color: var(--muted); }
+    input, button {
+      border-radius: 10px; border: 1px solid var(--border);
+      padding: 10px 12px; font-size: 1rem; background: #0f172a; color: var(--text);
+    }
+    button { cursor: pointer; font-weight: 600; }
+    .btn-primary { background: var(--accent); color: #052e16; border: none; }
+    .btn-win { background: #16a34a; border: none; }
+    .btn-lose { background: var(--danger); border: none; }
+    .btn-ghost { background: transparent; }
+    .tickets { display: grid; gap: 12px; }
+    .ticket { display: grid; grid-template-columns: 110px 1fr; gap: 12px; align-items: center; border: 1px solid var(--border); border-radius: 12px; padding: 10px; background: #0f172a; }
+    .ticket img { width: 110px; height: 110px; object-fit: cover; border-radius: 8px; background: #1e293b; cursor: zoom-in; transition: transform 0.15s; }
+    .ticket img:hover { transform: scale(1.04); }
+    .ticket-title { font-weight: 700; font-size: 1.02rem; margin: 6px 0 4px 0; }
+    .note-box { margin-top: 6px; padding: 6px 10px; border-left: 3px solid var(--danger); background: rgba(239, 68, 68, 0.1); border-radius: 0 8px 8px 0; font-size: 0.9rem; color: #fca5a5; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.8rem; font-weight: 700; }
+    .open { background: #334155; }
+    .won { background: #14532d; color: #86efac; }
+    .lost { background: #450a0a; color: #fca5a5; }
+
+    /* Lightbox pro zvětšení obrázku */
+    .lightbox {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.88);
+      display: none; align-items: center; justify-content: center;
+      padding: 20px; z-index: 1000; cursor: zoom-out;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img { max-width: 95vw; max-height: 92vh; border-radius: 10px; box-shadow: 0 10px 40px rgba(0,0,0,0.6); cursor: default; }
+    .lightbox-close {
+      position: fixed; top: 16px; right: 20px; font-size: 2rem; line-height: 1;
+      background: rgba(15, 23, 42, 0.8); color: #fff; border: 1px solid var(--border);
+      width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; padding: 0;
+    }
+
+    @media (max-width: 520px) { .ticket { grid-template-columns: 1fr; } .ticket img { width: 100%; height: 180px; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card top">
+      <div>
+        <div class="muted">Fiktivní zůstatek</div>
+        <div class="balance" id="balance">500 Kč</div>
+      </div>
+      <div class="actions">
+        <button class="btn-ghost" id="resetBtn">Reset na 500 Kč</button>
+      </div>
+    </div>
+
+    <form class="card" id="ticketForm">
+      <h2 style="margin:0 0 8px 0; font-size:1.1rem;">Nový tiket (zablokuje vklad)</h2>
+      <div class="grid">
+        <label style="grid-column: 1 / -1;">Na co sázím (název tiketu)
+          <input type="text" id="title" maxlength="120" placeholder="např. Bílí Tygři – výhra, NHL kombi..." required />
+        </label>
+        <label>Vklad (Kč)
+          <input type="number" id="stake" min="1" step="1" value="50" required />
+        </label>
+        <label>Kurz
+          <input type="number" id="odds" min="1.01" step="0.01" value="2.10" required />
+        </label>
+        <label>Screenshot z Tipsportu
+          <input type="file" id="screen" accept="image/*" />
+        </label>
+      </div>
+      <div class="muted" style="margin-top:10px;">
+        Možná výhra: <strong id="potential">105 Kč</strong>
+      </div>
+      <div class="actions">
+        <button type="submit" class="btn-primary">Uložit tiket</button>
+      </div>
+    </form>
+
+    <div class="card">
+      <h2 style="margin:0 0 12px 0; font-size:1.1rem;">Tikety</h2>
+      <div class="tickets" id="ticketsList"></div>
+    </div>
+  </div>
+
+  <!-- Okno pro zvětšený obrázek -->
+  <div class="lightbox" id="lightbox">
+    <button class="lightbox-close" id="lightboxClose" aria-label="Zavřít">&times;</button>
+    <img id="lightboxImg" src="" alt="Zvětšený tiket" />
+  </div>
+
+  <script>
+    const KEY = "fake_betting_app_v1";
+    const DEFAULT_STATE = { balance: 500, tickets: [] };
+
+    function loadState() {
+      try {
+        return JSON.parse(localStorage.getItem(KEY)) || structuredClone(DEFAULT_STATE);
+      } catch {
+        return structuredClone(DEFAULT_STATE);
+      }
+    }
+
+    let state = loadState();
+    const fmt = (n) => `${Math.round(n).toLocaleString("cs-CZ")} Kč`;
+    const escapeHtml = (s = "") =>
+      s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+    function save() {
+      localStorage.setItem(KEY, JSON.stringify(state));
+      render();
+    }
+
+    function compressImage(file) {
+      return new Promise((resolve) => {
+        if (!file) return resolve("");
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            const maxW = 900; // o něco větší rozlišení pro lepší čitelnost při rozkliknutí
+            const scale = Math.min(1, maxW / img.width);
+            const canvas = document.createElement("canvas");
+            canvas.width = img.width * scale;
+            canvas.height = img.height * scale;
+            canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL("image/jpeg", 0.78));
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // Lightbox logika
+    const lightbox = document.getElementById("lightbox");
+    const lightboxImg = document.getElementById("lightboxImg");
+
+    function openImage(id) {
+      const t = state.tickets.find((x) => x.id === id);
+      if (!t || !t.img) return;
+      lightboxImg.src = t.img;
+      lightbox.classList.add("open");
+    }
+
+    function closeImage() {
+      lightbox.classList.remove("open");
+      lightboxImg.src = "";
+    }
+
+    lightbox.addEventListener("click", (e) => {
+      if (e.target === lightbox) closeImage();
+    });
+    document.getElementById("lightboxClose").addEventListener("click", closeImage);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeImage();
+    });
+
+    const titleEl = document.getElementById("title");
+    const stakeEl = document.getElementById("stake");
+    const oddsEl = document.getElementById("odds");
+    const potentialEl = document.getElementById("potential");
+
+    function updatePotential() {
+      const s = parseFloat(stakeEl.value) || 0;
+      const o = parseFloat(oddsEl.value) || 0;
+      potentialEl.textContent = fmt(s * o);
+    }
+    stakeEl.addEventListener("input", updatePotential);
+    oddsEl.addEventListener("input", updatePotential);
+
+    document.getElementById("ticketForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const title = titleEl.value.trim();
+      const stake = parseFloat(stakeEl.value);
+      const odds = parseFloat(oddsEl.value);
+      if (!title || !stake || stake <= 0 || odds < 1.01) return;
+      if (stake > state.balance) {
+        alert("Nemáš dost fiktivního zůstatku.");
+        return;
+      }
+      const img = await compressImage(document.getElementById("screen").files[0]);
+      state.balance -= stake;
+      state.tickets.unshift({
+        id: crypto.randomUUID(),
+        title,
+        stake,
+        odds,
+        payout: stake * odds,
+        img,
+        status: "open",
+        lossReason: "",
+        createdAt: new Date().toLocaleString("cs-CZ")
+      });
+      titleEl.value = "";
+      document.getElementById("screen").value = "";
+      save();
+    });
+
+    function resolveTicket(id, won) {
+      const t = state.tickets.find((x) => x.id === id);
+      if (!t || t.status !== "open") return;
+      if (!won) {
+        const reason = prompt("Proč to nevyšlo? (nepovinné, můžeš nechat prázdné)", t.lossReason || "");
+        if (reason === null) return; // zrušeno tlačítkem Storno
+        t.lossReason = reason.trim();
+      }
+      t.status = won ? "won" : "lost";
+      if (won) state.balance += t.payout;
+      save();
+    }
+
+    function editLossReason(id) {
+      const t = state.tickets.find((x) => x.id === id);
+      if (!t) return;
+      const reason = prompt("Důvod, proč tiket nevyšel:", t.lossReason || "");
+      if (reason === null) return;
+      t.lossReason = reason.trim();
+      save();
+    }
+
+    function deleteTicket(id) {
+      state.tickets = state.tickets.filter((x) => x.id !== id);
+      save();
+    }
+
+    document.getElementById("resetBtn").addEventListener("click", () => {
+      if (!confirm("Vynulovat tikety a nastavit 500 Kč?")) return;
+      state = structuredClone(DEFAULT_STATE);
+      save();
+    });
+
+    function render() {
+      document.getElementById("balance").textContent = fmt(state.balance);
+      const list = document.getElementById("ticketsList");
+      if (!state.tickets.length) {
+        list.innerHTML = `<div class="muted">Zatím žádné tikety.</div>`;
+        return;
+      }
+      list.innerHTML = state.tickets.map((t) => `
+        <div class="ticket">
+          ${t.img
+            ? `<img src="${t.img}" alt="tiket" title="Klikni pro zvětšení" onclick="openImage('${t.id}')" />`
+            : `<div class="muted" style="display:grid;place-items:center;border:1px dashed var(--border);border-radius:8px;height:110px;">Bez screenu</div>`}
+          <div>
+            <span class="badge ${t.status}">${t.status === "open" ? "Čeká" : t.status === "won" ? "Výhra" : "Prohra"}</span>
+            <div class="ticket-title">${escapeHtml(t.title || "Tiket bez názvu")}</div>
+            <div>Vklad: <strong>${fmt(t.stake)}</strong> · Kurz: <strong>${t.odds}</strong> · Výhra: <strong>${fmt(t.payout)}</strong></div>
+            ${t.status === "lost" && t.lossReason ? `<div class="note-box"><strong>Důvod:</strong> ${escapeHtml(t.lossReason)}</div>` : ""}
+            <div class="muted" style="margin-top:4px;">${t.createdAt}</div>
+            <div class="actions">
+              ${t.status === "open" ? `
+                <button class="btn-win" onclick="resolveTicket('${t.id}', true)">Vyhráno</button>
+                <button class="btn-lose" onclick="resolveTicket('${t.id}', false)">Prohráno</button>
+              ` : ""}
+              ${t.status === "lost" ? `
+                <button class="btn-ghost" onclick="editLossReason('${t.id}')">${t.lossReason ? "Upravit důvod" : "Přidat důvod"}</button>
+              ` : ""}
+              <button class="btn-ghost" onclick="deleteTicket('${t.id}')">Smazat</button>
+            </div>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    updatePotential();
+    render();
+  </script>
+</body>
+</html>
