@@ -16,6 +16,7 @@
       --text: #f8fafc;
       --muted: #94a3b8;
       --accent: #22c55e;
+      --warn: #f59e0b;
       --danger: #ef4444;
       --border: #334155;
     }
@@ -34,7 +35,12 @@
     .stat-box { background: #0f172a; border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
     .stat-val { font-size: 1.25rem; font-weight: 700; margin-top: 4px; }
     .pos { color: var(--accent); }
+    .warn { color: var(--warn); }
     .neg { color: var(--danger); }
+
+    /* Indikátor využití úložiště */
+    .storage-bar-wrap { margin-top: 8px; height: 7px; border-radius: 999px; background: #1e293b; overflow: hidden; border: 1px solid var(--border); }
+    .storage-bar { height: 100%; width: 0%; background: var(--accent); transition: width 0.25s, background-color 0.25s; }
 
     /* Graf */
     .chart-wrap { position: relative; height: 220px; width: 100%; margin-top: 8px; }
@@ -49,7 +55,8 @@
     .btn-primary { background: var(--accent); color: #052e16; border: none; }
     .btn-win { background: #16a34a; border: none; }
     .btn-lose { background: var(--danger); border: none; }
-    .btn-ghost { background: transparent; }
+    .btn-ghost { background: transparent; font-size: 0.9rem; padding: 8px 12px; }
+    .btn-ghost:hover { background: rgba(255, 255, 255, 0.05); }
 
     /* Filtry */
     .filters-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
@@ -102,7 +109,10 @@
           <div class="balance" id="balance">500 Kč</div>
         </div>
       </div>
-      <div class="actions">
+      <div class="actions" style="margin-top:0;">
+        <button class="btn-ghost" id="exportBtn" title="Stáhnout zálohu do souboru JSON">Export</button>
+        <button class="btn-ghost" id="importBtn" title="Obnovit zálohu ze souboru JSON">Import</button>
+        <input type="file" id="importFile" accept=".json,application/json" style="display:none;" />
         <button class="btn-ghost" id="resetBtn">Reset na 500 Kč</button>
       </div>
     </div>
@@ -126,6 +136,13 @@
           <div class="muted">Průměrný kurz</div>
           <div class="stat-val" id="statAvgOdds">–</div>
         </div>
+        <div class="stat-box">
+          <div class="muted">Úložiště (cca 5 MB)</div>
+          <div class="stat-val" id="statStorage">0 kB (0 %)</div>
+          <div class="storage-bar-wrap">
+            <div class="storage-bar" id="storageBar"></div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -147,7 +164,7 @@
           <select id="sport">
             <option value="Hokej">🏒 Hokej</option>
             <option value="Fotbal">⚽ Fotbal</option>
-            <option value="Florbal">Floorball</option>
+            <option value="Florbal">Florbal</option>
             <option value="Tenis">🎾 Tenis</option>
             <option value="Kombi">🔀 Kombi</option>
             <option value="Ostatní">🏷️ Ostatní</option>
@@ -203,6 +220,7 @@
   <script>
     const KEY = "fake_betting_app_v1";
     const START_BALANCE = 500;
+    const STORAGE_LIMIT_BYTES = 5 * 1024 * 1024; // Orientační limit localStorage (5 MB)
     const DEFAULT_STATE = { balance: START_BALANCE, tickets: [] };
 
     function loadState() {
@@ -223,7 +241,11 @@
       s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
     function save() {
-      localStorage.setItem(KEY, JSON.stringify(state));
+      try {
+        localStorage.setItem(KEY, JSON.stringify(state));
+      } catch {
+        alert("Úložiště prohlížeče je plné. Udělej si Export JSON a smaž starší tikety se screenshoty.");
+      }
       render();
     }
 
@@ -247,6 +269,52 @@
         reader.readAsDataURL(file);
       });
     }
+
+    // Export / Import JSON zálohy
+    document.getElementById("exportBtn").addEventListener("click", () => {
+      const dataStr = JSON.stringify(state, null, 2);
+      const blob = new Blob([dataStr], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const today = new Date().toISOString().slice(0, 10);
+      a.href = url;
+      a.download = `tikety-zaloha-${today}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    });
+
+    const importFileEl = document.getElementById("importFile");
+    document.getElementById("importBtn").addEventListener("click", () => {
+      importFileEl.click();
+    });
+
+    importFileEl.addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          if (typeof parsed.balance !== "number" || !Array.isArray(parsed.tickets)) {
+            throw new Error("Neplatný formát");
+          }
+          if (!confirm(`Nahradit aktuální data zálohou? (${parsed.tickets.length} tiketů, zůstatek ${fmt(parsed.balance)})`)) {
+            importFileEl.value = "";
+            return;
+          }
+          state = parsed;
+          save();
+          alert("Záloha úspěšně nahrána.");
+        } catch {
+          alert("Soubor není platná záloha tiketů (JSON).");
+        } finally {
+          importFileEl.value = "";
+        }
+      };
+      reader.readAsText(file);
+    });
 
     // Lightbox logika
     const lightbox = document.getElementById("lightbox");
@@ -344,6 +412,17 @@
       save();
     }
 
+    // Vrácení omylem vyhodnoceného tiketu zpět do stavu "Čeká"
+    function reopenTicket(id) {
+      const t = state.tickets.find((x) => x.id === id);
+      if (!t || t.status === "open") return;
+      if (t.status === "won") {
+        state.balance -= t.payout;
+      }
+      t.status = "open";
+      save();
+    }
+
     function editLossReason(id) {
       const t = state.tickets.find((x) => x.id === id);
       if (!t) return;
@@ -353,7 +432,17 @@
       save();
     }
 
+    // Mazání s vrácením vkladu u tiketu ve stavu "Čeká"
     function deleteTicket(id) {
+      const t = state.tickets.find((x) => x.id === id);
+      if (!t) return;
+      const msg = t.status === "open"
+        ? `Smazat tiket "${t.title || "bez názvu"}"? Zablokovaný vklad ${fmt(t.stake)} se vrátí na zůstatek.`
+        : `Opravdu smazat tiket "${t.title || "bez názvu"}"?`;
+      if (!confirm(msg)) return;
+      if (t.status === "open") {
+        state.balance += (parseFloat(t.stake) || 0);
+      }
       state.tickets = state.tickets.filter((x) => x.id !== id);
       save();
     }
@@ -363,6 +452,33 @@
       state = structuredClone(DEFAULT_STATE);
       save();
     });
+
+    function renderStorageUsage() {
+      const raw = localStorage.getItem(KEY) || JSON.stringify(state);
+      const bytes = new Blob([raw]).size;
+      const pct = Math.min(100, (bytes / STORAGE_LIMIT_BYTES) * 100);
+      const sizeLabel = bytes >= 1024 * 1024
+        ? `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+        : `${Math.round(bytes / 1024)} kB`;
+
+      const textEl = document.getElementById("statStorage");
+      const barEl = document.getElementById("storageBar");
+
+      textEl.textContent = `${sizeLabel} (${pct < 1 && bytes > 0 ? "<1" : Math.round(pct)} %)`;
+      barEl.style.width = `${Math.max(bytes > 0 ? 3 : 0, pct)}%`;
+
+      let color = "var(--accent)";
+      let cls = "stat-val";
+      if (pct >= 85) {
+        color = "var(--danger)";
+        cls = "stat-val neg";
+      } else if (pct >= 60) {
+        color = "var(--warn)";
+        cls = "stat-val warn";
+      }
+      barEl.style.backgroundColor = color;
+      textEl.className = cls;
+    }
 
     function renderStats() {
       const total = state.tickets.length;
@@ -383,13 +499,14 @@
         ? (state.tickets.reduce((sum, t) => sum + (parseFloat(t.odds) || 0), 0) / total).toFixed(2)
         : "–";
       document.getElementById("statAvgOdds").textContent = avgOdds;
+
+      renderStorageUsage();
     }
 
     function renderChart() {
       if (typeof Chart === "undefined") return;
       const ctx = document.getElementById("balanceChart").getContext("2d");
 
-      // Rekonstrukce historie zůstatku od nejstaršího tiketu
       const chronological = [...state.tickets].reverse();
       const labels = ["Start"];
       const data = [START_BALANCE];
@@ -480,7 +597,9 @@
               ${t.status === "open" ? `
                 <button class="btn-win" onclick="resolveTicket('${t.id}', true)">Vyhráno</button>
                 <button class="btn-lose" onclick="resolveTicket('${t.id}', false)">Prohráno</button>
-              ` : ""}
+              ` : `
+                <button class="btn-ghost" onclick="reopenTicket('${t.id}')">Vrátit do „Čeká“</button>
+              `}
               ${t.status === "lost" ? `
                 <button class="btn-ghost" onclick="editLossReason('${t.id}')">${t.lossReason ? "Upravit důvod" : "Přidat důvod"}</button>
               ` : ""}
