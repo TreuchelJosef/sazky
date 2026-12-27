@@ -7,6 +7,8 @@
   <!-- Ikona pro záložku prohlížeče a plochu mobilu -->
   <link rel="icon" type="image/jpeg" href="logo.jpg.jpeg" />
   <link rel="apple-touch-icon" href="logo.jpg.jpeg" />
+  <!-- Knihovna pro grafy -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
     :root {
       --bg: #0f172a;
@@ -34,9 +36,12 @@
     .pos { color: var(--accent); }
     .neg { color: var(--danger); }
 
+    /* Graf */
+    .chart-wrap { position: relative; height: 220px; width: 100%; margin-top: 8px; }
+
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-top: 12px; }
     label { display: flex; flex-direction: column; gap: 6px; font-size: 0.9rem; color: var(--muted); }
-    input, button {
+    input, select, button {
       border-radius: 10px; border: 1px solid var(--border);
       padding: 10px 12px; font-size: 1rem; background: #0f172a; color: var(--text);
     }
@@ -45,6 +50,17 @@
     .btn-win { background: #16a34a; border: none; }
     .btn-lose { background: var(--danger); border: none; }
     .btn-ghost { background: transparent; }
+
+    /* Filtry */
+    .filters-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
+    .filter-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pill {
+      padding: 6px 12px; font-size: 0.88rem; border-radius: 999px;
+      border: 1px solid var(--border); background: #0f172a; color: var(--muted); cursor: pointer;
+    }
+    .pill.active { background: var(--accent); color: #052e16; border-color: var(--accent); }
+    .filter-select { padding: 6px 10px; font-size: 0.88rem; border-radius: 999px; }
+
     .tickets { display: grid; gap: 12px; }
     .ticket { display: grid; grid-template-columns: 110px 1fr; gap: 12px; align-items: center; border: 1px solid var(--border); border-radius: 12px; padding: 10px; background: #0f172a; }
     .ticket img { width: 110px; height: 110px; object-fit: cover; border-radius: 8px; background: #1e293b; cursor: zoom-in; transition: transform 0.15s; }
@@ -52,10 +68,12 @@
     .ticket-title { font-weight: 700; font-size: 1.02rem; margin: 6px 0 4px 0; }
     .note-box { margin-top: 6px; padding: 6px 10px; border-left: 3px solid var(--danger); background: rgba(239, 68, 68, 0.1); border-radius: 0 8px 8px 0; font-size: 0.9rem; color: #fca5a5; }
     .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
     .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.8rem; font-weight: 700; }
     .open { background: #334155; }
     .won { background: #14532d; color: #86efac; }
     .lost { background: #450a0a; color: #fca5a5; }
+    .sport-tag { background: #1e293b; color: #93c5fd; border: 1px solid #334155; }
 
     /* Lightbox pro zvětšení obrázku */
     .lightbox {
@@ -111,11 +129,29 @@
       </div>
     </div>
 
+    <!-- Graf vývoje zůstatku -->
+    <div class="card">
+      <h2 style="margin:0 0 4px 0; font-size:1.1rem;">Vývoj zůstatku</h2>
+      <div class="chart-wrap">
+        <canvas id="balanceChart"></canvas>
+      </div>
+    </div>
+
     <form class="card" id="ticketForm">
       <h2 style="margin:0 0 8px 0; font-size:1.1rem;">Nový tiket (zablokuje vklad)</h2>
       <div class="grid">
         <label style="grid-column: 1 / -1;">Na co sázím (název tiketu)
           <input type="text" id="title" maxlength="120" placeholder="např. Bílí Tygři – výhra, NHL kombi..." required />
+        </label>
+        <label>Sport / kategorie
+          <select id="sport">
+            <option value="Hokej">🏒 Hokej</option>
+            <option value="Fotbal">⚽ Fotbal</option>
+            <option value="Florbal">Floorball</option>
+            <option value="Tenis">🎾 Tenis</option>
+            <option value="Kombi">🔀 Kombi</option>
+            <option value="Ostatní">🏷️ Ostatní</option>
+          </select>
         </label>
         <label>Vklad (Kč)
           <input type="number" id="stake" min="1" step="1" value="50" required />
@@ -123,7 +159,7 @@
         <label>Kurz
           <input type="number" id="odds" min="1.01" step="0.01" value="2.10" required />
         </label>
-        <label>Screenshot z Tipsportu
+        <label style="grid-column: 1 / -1;">Screenshot z Tipsportu
           <input type="file" id="screen" accept="image/*" />
         </label>
       </div>
@@ -136,7 +172,24 @@
     </form>
 
     <div class="card">
-      <h2 style="margin:0 0 12px 0; font-size:1.1rem;">Tikety</h2>
+      <h2 style="margin:0 0 10px 0; font-size:1.1rem;">Tikety</h2>
+      <div class="filters-bar">
+        <div class="filter-pills" id="statusFilters">
+          <button type="button" class="pill active" data-status="all">Vše</button>
+          <button type="button" class="pill" data-status="open">Čeká</button>
+          <button type="button" class="pill" data-status="won">Výhry</button>
+          <button type="button" class="pill" data-status="lost">Prohry</button>
+        </div>
+        <select id="sportFilter" class="filter-select">
+          <option value="all">Všechny sporty</option>
+          <option value="Hokej">Hokej</option>
+          <option value="Fotbal">Fotbal</option>
+          <option value="Florbal">Florbal</option>
+          <option value="Tenis">Tenis</option>
+          <option value="Kombi">Kombi</option>
+          <option value="Ostatní">Ostatní</option>
+        </select>
+      </div>
       <div class="tickets" id="ticketsList"></div>
     </div>
   </div>
@@ -161,6 +214,10 @@
     }
 
     let state = loadState();
+    let filterStatus = "all";
+    let filterSport = "all";
+    let balanceChart = null;
+
     const fmt = (n) => `${Math.round(n).toLocaleString("cs-CZ")} Kč`;
     const escapeHtml = (s = "") =>
       s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -215,7 +272,23 @@
       if (e.key === "Escape") closeImage();
     });
 
+    // Filtry
+    document.querySelectorAll("#statusFilters .pill").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#statusFilters .pill").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        filterStatus = btn.dataset.status;
+        renderTickets();
+      });
+    });
+
+    document.getElementById("sportFilter").addEventListener("change", (e) => {
+      filterSport = e.target.value;
+      renderTickets();
+    });
+
     const titleEl = document.getElementById("title");
+    const sportEl = document.getElementById("sport");
     const stakeEl = document.getElementById("stake");
     const oddsEl = document.getElementById("odds");
     const potentialEl = document.getElementById("potential");
@@ -231,6 +304,7 @@
     document.getElementById("ticketForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const title = titleEl.value.trim();
+      const sport = sportEl.value;
       const stake = parseFloat(stakeEl.value);
       const odds = parseFloat(oddsEl.value);
       if (!title || !stake || stake <= 0 || odds < 1.01) return;
@@ -243,6 +317,7 @@
       state.tickets.unshift({
         id: crypto.randomUUID(),
         title,
+        sport,
         stake,
         odds,
         payout: stake * odds,
@@ -310,21 +385,93 @@
       document.getElementById("statAvgOdds").textContent = avgOdds;
     }
 
-    function render() {
-      document.getElementById("balance").textContent = fmt(state.balance);
-      renderStats();
+    function renderChart() {
+      if (typeof Chart === "undefined") return;
+      const ctx = document.getElementById("balanceChart").getContext("2d");
+
+      // Rekonstrukce historie zůstatku od nejstaršího tiketu
+      const chronological = [...state.tickets].reverse();
+      const labels = ["Start"];
+      const data = [START_BALANCE];
+      let running = START_BALANCE;
+
+      chronological.forEach((t, i) => {
+        running -= (parseFloat(t.stake) || 0);
+        if (t.status === "won") running += (parseFloat(t.payout) || 0);
+        labels.push(`#${i + 1}`);
+        data.push(Math.round(running));
+      });
+
+      if (balanceChart) balanceChart.destroy();
+
+      balanceChart = new Chart(ctx, {
+        type: "line",
+        data: {
+          labels,
+          datasets: [{
+            label: "Zůstatek (Kč)",
+            data,
+            borderColor: "#22c55e",
+            backgroundColor: "rgba(34, 197, 94, 0.14)",
+            borderWidth: 2.5,
+            fill: true,
+            tension: 0.25,
+            pointRadius: 4,
+            pointBackgroundColor: "#22c55e"
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: (c) => `${c.parsed.y.toLocaleString("cs-CZ")} Kč`
+              }
+            }
+          },
+          scales: {
+            x: {
+              ticks: { color: "#94a3b8" },
+              grid: { color: "rgba(51, 65, 85, 0.45)" }
+            },
+            y: {
+              ticks: {
+                color: "#94a3b8",
+                callback: (v) => `${v} Kč`
+              },
+              grid: { color: "rgba(51, 65, 85, 0.45)" }
+            }
+          }
+        }
+      });
+    }
+
+    function renderTickets() {
       const list = document.getElementById("ticketsList");
-      if (!state.tickets.length) {
-        list.innerHTML = `<div class="muted">Zatím žádné tikety.</div>`;
+      const filtered = state.tickets.filter((t) => {
+        const matchStatus = filterStatus === "all" || t.status === filterStatus;
+        const tSport = t.sport || "Ostatní";
+        const matchSport = filterSport === "all" || tSport === filterSport;
+        return matchStatus && matchSport;
+      });
+
+      if (!filtered.length) {
+        list.innerHTML = `<div class="muted">${state.tickets.length ? "Tomuto filtru neodpovídá žádný tiket." : "Zatím žádné tikety."}</div>`;
         return;
       }
-      list.innerHTML = state.tickets.map((t) => `
+
+      list.innerHTML = filtered.map((t) => `
         <div class="ticket">
           ${t.img
             ? `<img src="${t.img}" alt="tiket" title="Klikni pro zvětšení" onclick="openImage('${t.id}')" />`
             : `<div class="muted" style="display:grid;place-items:center;border:1px dashed var(--border);border-radius:8px;height:110px;">Bez screenu</div>`}
           <div>
-            <span class="badge ${t.status}">${t.status === "open" ? "Čeká" : t.status === "won" ? "Výhra" : "Prohra"}</span>
+            <div class="badges">
+              <span class="badge ${t.status}">${t.status === "open" ? "Čeká" : t.status === "won" ? "Výhra" : "Prohra"}</span>
+              <span class="badge sport-tag">${escapeHtml(t.sport || "Ostatní")}</span>
+            </div>
             <div class="ticket-title">${escapeHtml(t.title || "Tiket bez názvu")}</div>
             <div>Vklad: <strong>${fmt(t.stake)}</strong> · Kurz: <strong>${t.odds}</strong> · Výhra: <strong>${fmt(t.payout)}</strong></div>
             ${t.status === "lost" && t.lossReason ? `<div class="note-box"><strong>Důvod:</strong> ${escapeHtml(t.lossReason)}</div>` : ""}
@@ -342,6 +489,13 @@
           </div>
         </div>
       `).join("");
+    }
+
+    function render() {
+      document.getElementById("balance").textContent = fmt(state.balance);
+      renderStats();
+      renderChart();
+      renderTickets();
     }
 
     updatePotential();
