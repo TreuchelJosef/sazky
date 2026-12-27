@@ -4,6 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Fiktivní tikety</title>
+  <!-- Ikona pro záložku prohlížeče a plochu mobilu -->
+  <link rel="icon" type="image/jpeg" href="logo.jpg.jpeg" />
+  <link rel="apple-touch-icon" href="logo.jpg.jpeg" />
   <style>
     :root {
       --bg: #0f172a;
@@ -19,8 +22,18 @@
     .wrap { max-width: 780px; margin: 0 auto; display: grid; gap: 16px; }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
     .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
-    .balance { font-size: 2rem; font-weight: 700; color: var(--accent); }
+    .brand { display: flex; align-items: center; gap: 14px; }
+    .app-logo { width: 58px; height: 58px; border-radius: 14px; object-fit: cover; border: 1px solid var(--border); }
+    .balance { font-size: 2rem; font-weight: 700; color: var(--accent); line-height: 1.1; }
     .muted { color: var(--muted); font-size: 0.9rem; }
+
+    /* Statistiky */
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+    .stat-box { background: #0f172a; border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
+    .stat-val { font-size: 1.25rem; font-weight: 700; margin-top: 4px; }
+    .pos { color: var(--accent); }
+    .neg { color: var(--danger); }
+
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-top: 12px; }
     label { display: flex; flex-direction: column; gap: 6px; font-size: 0.9rem; color: var(--muted); }
     input, button {
@@ -64,12 +77,37 @@
 <body>
   <div class="wrap">
     <div class="card top">
-      <div>
-        <div class="muted">Fiktivní zůstatek</div>
-        <div class="balance" id="balance">500 Kč</div>
+      <div class="brand">
+        <img src="logo.jpg.jpeg" alt="Logo" class="app-logo" onerror="this.style.display='none'" />
+        <div>
+          <div class="muted">Fiktivní zůstatek</div>
+          <div class="balance" id="balance">500 Kč</div>
+        </div>
       </div>
       <div class="actions">
         <button class="btn-ghost" id="resetBtn">Reset na 500 Kč</button>
+      </div>
+    </div>
+
+    <!-- Panel statistik -->
+    <div class="card">
+      <div class="stats">
+        <div class="stat-box">
+          <div class="muted">Tiketů celkem</div>
+          <div class="stat-val" id="statTotal">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="muted">Úspěšnost</div>
+          <div class="stat-val" id="statWinrate">0 %</div>
+        </div>
+        <div class="stat-box">
+          <div class="muted">Čistý zisk / ztráta</div>
+          <div class="stat-val" id="statProfit">0 Kč</div>
+        </div>
+        <div class="stat-box">
+          <div class="muted">Průměrný kurz</div>
+          <div class="stat-val" id="statAvgOdds">–</div>
+        </div>
       </div>
     </div>
 
@@ -111,7 +149,8 @@
 
   <script>
     const KEY = "fake_betting_app_v1";
-    const DEFAULT_STATE = { balance: 500, tickets: [] };
+    const START_BALANCE = 500;
+    const DEFAULT_STATE = { balance: START_BALANCE, tickets: [] };
 
     function loadState() {
       try {
@@ -138,7 +177,7 @@
         reader.onload = () => {
           const img = new Image();
           img.onload = () => {
-            const maxW = 900; // o něco větší rozlišení pro lepší čitelnost při rozkliknutí
+            const maxW = 900;
             const scale = Math.min(1, maxW / img.width);
             const canvas = document.createElement("canvas");
             canvas.width = img.width * scale;
@@ -222,7 +261,7 @@
       if (!t || t.status !== "open") return;
       if (!won) {
         const reason = prompt("Proč to nevyšlo? (nepovinné, můžeš nechat prázdné)", t.lossReason || "");
-        if (reason === null) return; // zrušeno tlačítkem Storno
+        if (reason === null) return;
         t.lossReason = reason.trim();
       }
       t.status = won ? "won" : "lost";
@@ -250,8 +289,30 @@
       save();
     });
 
+    function renderStats() {
+      const total = state.tickets.length;
+      const won = state.tickets.filter((t) => t.status === "won").length;
+      const lost = state.tickets.filter((t) => t.status === "lost").length;
+      const open = total - won - lost;
+      const settled = won + lost;
+
+      document.getElementById("statTotal").textContent = open > 0 ? `${total} (${open} čeká)` : `${total}`;
+      document.getElementById("statWinrate").textContent = settled > 0 ? `${Math.round((won / settled) * 100)} %` : "0 %";
+
+      const profit = Math.round(state.balance - START_BALANCE);
+      const profitEl = document.getElementById("statProfit");
+      profitEl.textContent = `${profit > 0 ? "+" : ""}${profit.toLocaleString("cs-CZ")} Kč`;
+      profitEl.className = "stat-val " + (profit > 0 ? "pos" : profit < 0 ? "neg" : "");
+
+      const avgOdds = total > 0
+        ? (state.tickets.reduce((sum, t) => sum + (parseFloat(t.odds) || 0), 0) / total).toFixed(2)
+        : "–";
+      document.getElementById("statAvgOdds").textContent = avgOdds;
+    }
+
     function render() {
       document.getElementById("balance").textContent = fmt(state.balance);
+      renderStats();
       const list = document.getElementById("ticketsList");
       if (!state.tickets.length) {
         list.innerHTML = `<div class="muted">Zatím žádné tikety.</div>`;
